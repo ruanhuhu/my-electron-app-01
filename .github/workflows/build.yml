@@ -1,0 +1,68 @@
+name: 构建和打包 Electron 应用
+
+# 触发条件：仅当你在 GitHub 上创建一个新的 Release 时
+on:
+  release:
+    types: [ published ]
+
+jobs:
+  # 第一部分：在所有三个平台构建应用
+  build:
+    runs-on: ${{ matrix.os }}
+    
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+        
+    steps:
+    - name: 检出代码
+      uses: actions/checkout@v4
+      
+    - name: 设置 Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        
+    - name: 安装依赖
+      run: npm ci
+      
+    - name: 运行测试 (如果有的话)
+      run: npm test
+      continue-on-error: true
+      
+    - name: 打包应用
+      run: npm run make
+      
+    - name: 上传构建产物
+      uses: actions/upload-artifact@v4
+      with:
+        name: dist-${{ matrix.os }}
+        path: out/make
+        retention-days: 30
+  
+  # 第二部分：将所有产物整合并发布
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    
+    steps:
+      - name: 下载所有平台的构建产物
+        uses: actions/download-artifact@v4
+        with:
+          # 不指定 name 就会下载所有产物
+          path: artifacts
+
+      # 【功能修正】使用更强大的 Action 来处理发布
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          # 从 artifacts 文件夹中查找所有常见格式的文件并上传
+          # **/* 会递归查找所有子文件夹
+          files: |
+            artifacts/**/*.dmg
+            artifacts/**/*.exe
+            artifacts/**/*.deb
+            artifacts/**/*.rpm
+            artifacts/**/*.zip
